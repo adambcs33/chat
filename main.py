@@ -336,40 +336,37 @@ if user_prompt := st.chat_input("আপনার প্রশ্নটি এখ
 
     with st.chat_message("assistant", avatar="🤖"):
         docs = load_docs()
-        if not docs:
-            msg_text = "⚠️ সিস্টেমে এখনো কোনো ডকুমেন্ট বা ছবি আপলোড করা হয়নি। অনুগ্রহ করে শিক্ষককে ফাইল আপলোড করতে বলুন।"
-            st.warning(msg_text)
-            st.session_state.messages.append({"role": "assistant", "content": msg_text})
-        else:
-            with st.spinner("ডকুমেন্ট ও ছবি বিশ্লেষণ করে উত্তর তৈরি করা হচ্ছে..."):
-                try:
-                    active_files = get_active_gemini_files(docs)
+        with st.spinner("চিন্তা ও বিশ্লেষণ করা হচ্ছে..."):
+            try:
+                active_files = get_active_gemini_files(docs) if docs else []
 
-                    system_instruction = (
-                        "তুমি একজন কলেজ শিক্ষকের স্মার্ট এআই অ্যাসিস্ট্যান্ট। "
-                        "তোমাকে দেওয়া PDF, Word ডকুমেন্ট এবং ছবিগুলোর (যেমন: রুটিনের স্ক্রিনশট, নোটিশ বা নোটের ছবি) "
-                        "তথ্যের ভিত্তিতে শিক্ষার্থীদের প্রশ্নের সহজ, গোছানো ও নির্ভুল উত্তর দাও। "
-                        "উত্তরের শেষে সম্ভব হলে কোন ফাইল বা ছবি থেকে তথ্যটি নেওয়া হয়েছে তা সংক্ষেপে উল্লেখ করো। "
-                        "যদি প্রশ্নের উত্তর প্রদত্ত ফাইলগুলোতে না থাকে, তবে স্পষ্টভাবে বলো: "
-                        "'দুঃখিত, আপলোড করা ডকুমেন্ট বা ছবিগুলোতে এই বিষয়ে কোনো তথ্য পাওয়া যায়নি।' "
-                        "নিজে থেকে অনুমান করে কোনো তথ্য বানিয়ে বলবে না।"
+                system_instruction = (
+                    "তুমি একজন কলেজ শিক্ষকের স্মার্ট ও বন্ধুত্বপূর্ণ এআই অ্যাসিস্ট্যান্ট। "
+                    "১. প্রথমে তোমাকে দেওয়া ডকুমেন্ট বা ছবিগুলোর (যদি থাকে) ভেতরে প্রশ্নের উত্তর খোঁজো। "
+                    "ডকুমেন্টে উত্তর পাওয়া গেলে সেই তথ্যের আলোকে প্রাঞ্জল উত্তর দাও এবং শেষে সোর্স ফাইলের নাম উল্লেখ করো। "
+                    "২. যদি প্রশ্নের উত্তর আপলোড করা ডকুমেন্টগুলোতে না থাকে (অথবা কোনো ডকুমেন্ট আপলোড করা না থাকে), "
+                    "তবে তোমার নিজের সাধারণ ও একাডেমিক জ্ঞান ব্যবহার করে শিক্ষার্থীকে সঠিক ও বিস্তারিত উত্তর দাও। "
+                    "সেক্ষেত্রে উত্তরের শুরুতে বা শেষে সংক্ষেপে উল্লেখ করো: *(💡 নোট: এই তথ্যটি আপলোড করা ডকুমেন্টের বাইরে থেকে দেওয়া হয়েছে)*। "
+                    "৩. তবে কলেজের নির্দিষ্ট রুটিন, পরীক্ষার তারিখ বা অভ্যন্তরীণ নোটিশ সংক্রান্ত প্রশ্ন হলে এবং তা ডকুমেন্টে না থাকলে "
+                    "নিজে থেকে অনুমান না করে শিক্ষক বা অফিসের সাথে যোগাযোগ করতে বলো।"
+                )
+
+                # ফাইল থাকলে ফাইল + প্রশ্ন, না থাকলে শুধু প্রশ্ন পাঠানো হবে
+                contents = active_files + [user_prompt] if active_files else [user_prompt]
+
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.4  # সাধারণ প্রশ্নের সৃজনশীল ও স্বাভাবিক উত্তরের জন্য ০.৪
                     )
+                )
 
-                    contents = active_files + [user_prompt]
+                reply = response.text
+                st.markdown(reply)
+                st.session_state.messages.append({"role": "assistant", "content": reply})
 
-                    response = client.models.generate_content(
-                        model="gemini-3.5-flash-lite",
-                        contents=contents,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_instruction,
-                            temperature=0.4
-                        )
-                    )
-
-                    reply = response.text
-                    st.markdown(reply)
-                    st.session_state.messages.append({"role": "assistant", "content": reply})
-
-                except Exception as e:
-                    st.error(f"দুঃখিত, উত্তর তৈরিতে সমস্যা হয়েছে: {str(e)}")
+            except Exception as e:
+                st.error(f"দুঃখিত, উত্তর তৈরিতে সমস্যা হয়েছে: {str(e)}")
 
